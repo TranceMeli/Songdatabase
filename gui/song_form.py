@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (
     QLabel, QPushButton, QFileDialog, QScrollArea, QWidget
 )
 from database.crud import create_song, update_song
-from database.db import COVERS_DIR
+from database import db
+from gui import icons
+from database.db import resolve_cover_path
 
 
 class SongForm(QDialog):
@@ -28,9 +30,11 @@ class SongForm(QDialog):
         self.session = session
         self.on_save = on_save
         self.song = song
+        self.theme_name = getattr(parent, "theme_name", "dark")
         self._new_cover_source = None  # path picked via dialog, copied only on save
+        self._errors = {}  # field key -> (entry, inline error label)
 
-        self.setWindowTitle("Edit Song" if song else "Add Song")
+        self.setWindowTitle("Edit song" if song else "Add song")
         self.setMinimumWidth(420)
         self.setModal(True)
         self._apply_screen_aware_size()
@@ -51,6 +55,42 @@ class SongForm(QDialog):
         self.setMaximumHeight(max_height)
         self.resize(460, min(650, max_height))
 
+    def _label(self, text: str) -> QLabel:
+        """A visible field label, shown above its field."""
+        label = QLabel(text)
+        label.setObjectName("fieldLabel")
+        return label
+
+    def _with_error(self, key: str, entry) -> QWidget:
+        """Wraps an input with an inline error label shown directly below it."""
+        container = QWidget()
+        box = QVBoxLayout(container)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(4)
+        box.addWidget(entry)
+        error = QLabel("")
+        error.setObjectName("errorLabel")
+        error.setWordWrap(True)
+        error.hide()
+        box.addWidget(error)
+        self._errors[key] = (entry, error)
+        entry.setAccessibleName(key.replace("_", " ").capitalize())
+        return container
+
+    def _set_error(self, key: str, message: str):
+        """Shows (or clears, if message is empty) the inline error of a field."""
+        entry, error = self._errors[key]
+        error.setText(f"{chr(0x26a0)} {message}" if message else "")
+        error.setVisible(bool(message))
+        entry.setProperty("invalid", bool(message))
+        entry.style().unpolish(entry)
+        entry.style().polish(entry)
+
+    def _clear_errors(self):
+        for key in self._errors:
+            self._set_error(key, "")
+        self.label_status.setText("")
+
     def _build_form(self):
         """Builds all form fields.
 
@@ -69,29 +109,31 @@ class SongForm(QDialog):
 
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(16)
 
-        title = QLabel("Edit Song" if self.song else "Add New Song")
+        title = QLabel("Edit song" if self.song else "Add song")
         title.setObjectName("formTitle")
         layout.addWidget(title)
 
-        # --- Cover picker ---
         cover_row = QHBoxLayout()
 
         self.cover_preview = QLabel()
         self.cover_preview.setObjectName("coverPreview")
-        self.cover_preview.setFixedSize(90, 90)
+        self.cover_preview.setFixedSize(80, 80)
         self.cover_preview.setAlignment(Qt.AlignCenter)
-        self.cover_preview.setText("No\nCover")
+        self.cover_preview.setText("No cover")
         cover_row.addWidget(self.cover_preview)
 
         cover_btn_col = QVBoxLayout()
-        btn_choose_cover = QPushButton("Choose Cover...")
+        btn_choose_cover = QPushButton("Choose cover")
+        btn_choose_cover.setIcon(icons.icon("cover", self.theme_name, "on_primary"))
         btn_choose_cover.clicked.connect(self._choose_cover)
         cover_btn_col.addWidget(btn_choose_cover)
 
-        btn_remove_cover = QPushButton("Remove Cover")
+        btn_remove_cover = QPushButton("Remove cover")
         btn_remove_cover.setObjectName("cancelButton")
+        btn_remove_cover.setIcon(icons.icon("remove", self.theme_name, "text"))
         btn_remove_cover.clicked.connect(self._remove_cover)
         cover_btn_col.addWidget(btn_remove_cover)
         cover_btn_col.addStretch()
@@ -101,45 +143,48 @@ class SongForm(QDialog):
         layout.addLayout(cover_row)
 
         form = QFormLayout()
-        form.setSpacing(10)
+        form.setSpacing(16)
+        form.setRowWrapPolicy(QFormLayout.WrapAllRows)
 
         self.entry_name = QLineEdit()
         self.entry_name.setPlaceholderText("Song title")
-        form.addRow("Title *", self.entry_name)
+        form.addRow(self._label("Title *"), self._with_error("name", self.entry_name))
 
         self.entry_artist = QLineEdit()
         self.entry_artist.setPlaceholderText("Morgeneule")
-        form.addRow("Artist *", self.entry_artist)
+        form.addRow(self._label("Artist *"), self._with_error("artist", self.entry_artist))
 
         self.entry_year_created = QLineEdit()
         self.entry_year_created.setPlaceholderText("2023")
-        form.addRow("Year Created", self.entry_year_created)
+        form.addRow(self._label("Year created"), self._with_error("year_created", self.entry_year_created))
 
         self.entry_year_reworked = QLineEdit()
         self.entry_year_reworked.setPlaceholderText("2026")
-        form.addRow("Year Reworked", self.entry_year_reworked)
+        form.addRow(self._label("Year reworked"), self._with_error("year_reworked", self.entry_year_reworked))
 
         self.entry_genre = QLineEdit()
         self.entry_genre.setPlaceholderText("Trance")
-        form.addRow("Genre", self.entry_genre)
+        form.addRow(self._label("Genre"), self._with_error("genre", self.entry_genre))
 
         self.entry_bpm = QLineEdit()
         self.entry_bpm.setPlaceholderText("138")
-        form.addRow("BPM", self.entry_bpm)
+        form.addRow(self._label("BPM"), self._with_error("bpm", self.entry_bpm))
 
         self.entry_key = QLineEdit()
         self.entry_key.setPlaceholderText("Fm")
-        form.addRow("Key", self.entry_key)
+        form.addRow(self._label("Key"), self._with_error("key", self.entry_key))
 
         self.entry_link = QLineEdit()
         self.entry_link.setPlaceholderText("https://open.spotify.com/track/...")
-        form.addRow("Link", self.entry_link)
+        form.addRow(self._label("Link"), self._with_error("link", self.entry_link))
 
         layout.addLayout(form)
 
-        layout.addWidget(QLabel("Story"))
+        layout.addWidget(self._label("Story"))
         self.entry_story = QTextEdit()
+        self.entry_story.setTabChangesFocus(True)
         self.entry_story.setFixedHeight(120)
+        self.entry_story.setAccessibleName("Story")
         layout.addWidget(self.entry_story)
 
         hint = QLabel("* Required fields")
@@ -153,18 +198,21 @@ class SongForm(QDialog):
         scroll_area.setWidget(content)
         outer_layout.addWidget(scroll_area)
 
-        # --- Fixed footer (always visible, never scrolls away) ---
         footer = QWidget()
         footer_layout = QHBoxLayout(footer)
-        footer_layout.setContentsMargins(20, 12, 20, 20)
+        footer_layout.setContentsMargins(24, 16, 24, 24)
+        footer_layout.setSpacing(12)
 
         btn_save = QPushButton("Save")
+        btn_save.setIcon(icons.icon("save", self.theme_name, "on_primary"))
+        btn_save.setDefault(True)
         btn_save.clicked.connect(self._on_save)
         btn_cancel = QPushButton("Cancel")
         btn_cancel.setObjectName("cancelButton")
         btn_cancel.clicked.connect(self.reject)
         footer_layout.addWidget(btn_save)
         footer_layout.addWidget(btn_cancel)
+        footer_layout.addStretch()
 
         outer_layout.addWidget(footer)
 
@@ -189,13 +237,13 @@ class SongForm(QDialog):
         """Clears the cover selection (existing cover will be dropped on save)."""
         self._new_cover_source = "__remove__"
         self.cover_preview.setPixmap(QPixmap())
-        self.cover_preview.setText("No\nCover")
+        self.cover_preview.setText("No cover")
 
     def _show_preview(self, image_path: Path):
         """Displays a scaled preview of the given image file, if it loads."""
         pixmap = QPixmap(str(image_path))
         if pixmap.isNull():
-            self.cover_preview.setText("No\nCover")
+            self.cover_preview.setText("No cover")
             return
         scaled = pixmap.scaled(
             self.cover_preview.width(), self.cover_preview.height(),
@@ -210,11 +258,12 @@ class SongForm(QDialog):
             source_path: path to the image the user picked.
 
         Returns:
-            str: the relative path to store on the song (e.g. "covers/abc123.jpg").
+            str: the absolute path of the copy, which is what gets stored on the song.
         """
         source = Path(source_path)
         unique_name = f"{uuid.uuid4().hex}{source.suffix.lower()}"
-        destination = COVERS_DIR / unique_name
+        db.COVERS_DIR.mkdir(parents=True, exist_ok=True)
+        destination = db.COVERS_DIR / unique_name
         shutil.copy(source, destination)
         return str(destination)
 
@@ -231,16 +280,21 @@ class SongForm(QDialog):
         if self.song.story:
             self.entry_story.setPlainText(self.song.story)
         if self.song.cover_path:
-            self._show_preview(Path(self.song.cover_path))
+            self._show_preview(resolve_cover_path(self.song.cover_path))
 
     def _on_save(self):
         """Reads all fields, validates them, and saves to the database."""
         name = self.entry_name.text().strip()
         artist = self.entry_artist.text().strip()
 
-        if not name or not artist:
-            self.label_status.setText("Please fill in title and artist!")
-            return
+        self._clear_errors()
+        problems = False
+        if not name:
+            self._set_error("name", "Enter a title")
+            problems = True
+        if not artist:
+            self._set_error("artist", "Enter an artist")
+            problems = True
 
         bpm = None
         bpm_str = self.entry_bpm.text().strip()
@@ -248,14 +302,25 @@ class SongForm(QDialog):
             try:
                 bpm = int(bpm_str)
             except ValueError:
-                self.label_status.setText("BPM must be a number!")
-                return
+                self._set_error("bpm", "BPM must be a number")
+                problems = True
+            else:
+                if not 1 <= bpm <= 999:
+                    self._set_error("bpm", "BPM must be between 1 and 999")
+                    problems = True
+        if problems:
+            return
 
         cover_path = self.song.cover_path if self.song else None
+        new_cover_file = None
         if self._new_cover_source == "__remove__":
             cover_path = None
         elif self._new_cover_source:
-            cover_path = self._save_cover_file(self._new_cover_source)
+            try:
+                cover_path = new_cover_file = self._save_cover_file(self._new_cover_source)
+            except OSError as exc:
+                self.label_status.setText(f"Could not copy cover: {exc}")
+                return
 
         data = {
             "name": name,
@@ -270,10 +335,17 @@ class SongForm(QDialog):
             "story": self.entry_story.toPlainText().strip() or None,
         }
 
-        if self.song:
-            update_song(self.session, self.song.id, data)
-        else:
-            create_song(self.session, data)
+        try:
+            if self.song:
+                update_song(self.session, self.song.id, data)
+            else:
+                create_song(self.session, data)
+        except Exception as exc:
+            self.session.rollback()
+            if new_cover_file:
+                Path(new_cover_file).unlink(missing_ok=True)
+            self.label_status.setText(f"Could not save: {exc}")
+            return
 
         self.on_save()
         self.accept()

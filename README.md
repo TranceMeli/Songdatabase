@@ -4,90 +4,133 @@
 
 A local desktop app for cataloguing your own tracks: title, artist, genre, BPM, key, links, cover art, and the story behind each song.
 
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/PySide6-Qt6-41CD52?style=for-the-badge&logo=qt&logoColor=white)
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-ORM-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-Database-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
 
+<img src="assets/preview_1.png" width="800" alt="Main window with the song table in the dark theme">
+
 </div>
 
----
+## Why this exists
 
-## Why This Exists
+I produce music myself, and my tracks ended up scattered everywhere: half-finished ideas, reworks, different versions. I kept losing track of which BPM or key a track was in, or where I'd saved the link to a rough mix. This app is a simple local place to keep all of that.
 
-I produce music myself, and over time my tracks ended up scattered everywhere: half-finished ideas, reworks, different versions, all with no real system behind them. I kept losing track of which BPM or key a track was in, or where I'd even saved the link to a rough mix.
-
-This project started as a way to fix that for myself, a simple local place to catalogue my own songs with title, artist, genre, BPM, key, a link to listen back, the cover, and the story behind each track. It's grown a bit since then, but that's still the core of it.
+Status: actively maintained, single-user, no network access.
 
 ## Features
 
-- **Full CRUD**: add, edit, and delete songs through a clean table view
-- **Live search**: filter by title, artist, or genre as you type
-- **Sortable columns**: click any header to sort ascending
-- **Cover art**: attach an image per song, shown as a thumbnail in the table
-- **Song links**: attach a Spotify/YouTube/SoundCloud link, opens in your browser with one click
-- **Story field**: write the story behind a song, previewed in the table with a full-text tooltip on hover
-- **Dark theme**: custom color palette, applied consistently across the whole app
+- Add, edit, and delete songs from a table view, with a confirmation before anything is deleted
+- Live search across title, artist, and genre; the search stays active while you edit or sort
+- Sort by any column
+- Cover art per song, shown as a thumbnail; the image is copied into the app's `covers/` folder
+- One-click links (http and https only) to Spotify, YouTube, SoundCloud, or any other page
+- A story field per song, previewed in the table with the full text as a tooltip
+- Dark and light theme with checked contrast ratios, switchable in the sidebar
+- Keyboard use: <kbd>Ctrl</kbd>+<kbd>N</kbd> adds a song, <kbd>Ctrl</kbd>+<kbd>F</kbd> focuses the search, <kbd>Enter</kbd> edits the selected row
+
+## Requirements
+
+- Python 3.13 (the version it is tested with)
+- Windows, macOS, or Linux with a desktop environment (PySide6 needs a display)
+
+## Installation
+
+```bash
+git clone https://github.com/TranceMeli/Songdatabase.git
+cd Songdatabase
+python -m venv .venv
+.venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Quick start
+
+```bash
+python main.py
+```
+
+On first launch the app creates `songs.db` (the SQLite database) and the `covers/` folder next to `main.py`. Both are ignored by Git.
+
+To try it with example data first, build the sample database and point the app at it:
+
+```bash
+python seed.py
+```
+
+```powershell
+$env:SONGDB_PATH = "seed.db"; python main.py
+```
+
+```bash
+SONGDB_PATH=seed.db python main.py
+```
+
+`seed.py` writes a separate `seed.db` with seven example songs and never touches `songs.db`. It refuses to overwrite a file named `songs.db`.
+
+## Configuration
+
+| Variable | Description | Default |
+|---|---|---|
+| `SONGDB_PATH` | Path of the SQLite file the app uses | `songs.db` next to `main.py` |
+
+The chosen theme is stored in your user settings (Qt `QSettings`, application name `SongDatabase`). On first start the app follows your system's light or dark mode.
 
 ## Screenshots
 
 <div align="center">
-<img src="assets/preview_1.png" width="800" alt="Main window with the song table"><br><br>
-<img src="assets/preview_2.png" width="800" alt="Add/Edit song dialog"><br>
+<img src="assets/preview_3.png" width="800" alt="Main window in the light theme"><br><br>
+<img src="assets/preview_2.png" width="420" alt="Edit song dialog in the dark theme">
 </div>
 
-## Project Structure
-
-```
-songdatabase/
-├── main.py                  # Entry point, applies the app-wide stylesheet
-├── database/
-│   ├── models.py             # SQLAlchemy schema (Song table)
-│   ├── db.py                 # Engine/session setup, covers/ directory
-│   └── crud.py                # Create/Read/Update/Delete operations
-└── gui/
-    ├── main_window.py         # Main window: search, table, sidebar
-    ├── song_form.py            # Add/Edit dialog (incl. cover picker)
-    └── song_table_model.py     # QAbstractTableModel adapter for the table view
-```
-
-The `database/` package has no knowledge of the GUI. It could be reused as is for a CLI tool or a future web version.
-
-## Getting Started
-
-**Requirements:** Python 3.11+
+## Tests
 
 ```bash
-pip install PySide6 SQLAlchemy
-python main.py
+pip install -r requirements-dev.txt
+pytest
 ```
 
-On first launch, the app creates:
-- `songs.db`: the SQLite database
-- `covers/`: folder for song cover images
+The tests use an in-memory database and a temporary covers folder, so your `songs.db` is never touched. They cover the database layer, the table model, the main window and form, the seed script, and the colour contrast of both themes (WCAG AA).
 
-### Updating an existing database
+## Project structure
 
-New fields (`link`, `cover_path`) are added via SQLAlchemy's `create_all()`, which only creates missing *tables*, not missing *columns*. If you already had a `songs.db` before these fields existed, migrate it once:
+```
+Songdatabase/
+├── main.py                   # Entry point: theme, window icon, main window
+├── seed.py                   # Builds seed.db with example songs
+├── database/
+│   ├── models.py             # SQLAlchemy schema (Song table)
+│   ├── db.py                 # Engine/session setup, database and covers paths
+│   └── crud.py               # Create/read/update/delete, search, cover cleanup
+├── gui/
+│   ├── main_window.py        # Sidebar, search, table, empty states, shortcuts
+│   ├── song_form.py          # Add/Edit dialog with inline validation
+│   ├── song_table_model.py   # QAbstractTableModel adapter for the table view
+│   ├── theme.py              # Colour palettes, contrast helper, stylesheet
+│   └── icons.py              # Icons from qtawesome, coloured per theme
+├── tests/                    # pytest suite
+└── assets/                   # App icon and README screenshots
+```
+
+The `database/` package knows nothing about the GUI, so it can be reused for a CLI tool or a web version.
+
+## Updating an existing database
+
+Databases created before the `link` and `cover_path` fields existed need those columns added once, because `create_all()` only creates missing tables, not missing columns:
 
 ```bash
 python -c "import sqlite3; c = sqlite3.connect('songs.db'); c.execute('ALTER TABLE songs ADD COLUMN link VARCHAR(500)'); c.execute('ALTER TABLE songs ADD COLUMN cover_path VARCHAR(500)'); c.commit()"
 ```
 
-## Color Palette
+## Contributing
 
-The dark theme is built from this palette: [Color Hunt, 121358 / 232F72 / 2F578A / 36ADA3](https://colorhunt.co/palette/121358232f722f578a36ada3)
+Pull requests are welcome. Please run `pytest` before opening one and add a test for any behaviour you change.
 
-| | | | |
-|---|---|---|---|
-| `#121358` | `#232F72` | `#2F578A` | `#36ADA3` |
+## Help and support
 
-## Tech Stack
-
-- **[PySide6](https://doc.qt.io/qtforpython/)**: GUI framework (Qt6 for Python)
-- **[SQLAlchemy](https://www.sqlalchemy.org/)**: ORM for the data layer
-- **[SQLite](https://www.sqlite.org/)**: embedded database, no server required
+Found a bug or have a question? Open an [issue](https://github.com/TranceMeli/Songdatabase/issues).
 
 ## License
 

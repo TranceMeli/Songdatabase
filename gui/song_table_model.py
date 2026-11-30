@@ -1,5 +1,6 @@
 from typing import Optional
 from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex
+from PySide6.QtGui import QFont
 from database.models import Song
 
 
@@ -11,7 +12,8 @@ class SongTableModel(QAbstractTableModel):
     after the model is populated, see MainWindow._populate_actions().
     """
 
-    CENTERED_KEYS = ("bpm", "key", "year_created", "year_reworked")
+    RIGHT_ALIGNED_KEYS = ("bpm",)  # numbers right, text left
+    TABULAR_KEYS = ("bpm", "year_created", "year_reworked")  # equal-width digits
     WIDGET_ONLY_KEYS = ("cover_path", "actions")  # rendered entirely via setIndexWidget
     STORY_PREVIEW_LENGTH = 60
 
@@ -52,9 +54,16 @@ class SongTableModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self.COLUMNS)
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
-        if role != Qt.DisplayRole or orientation != Qt.Horizontal:
+        if orientation != Qt.Horizontal:
             return None
-        return self.COLUMNS[section][1]
+        key, title = self.COLUMNS[section]
+        if role == Qt.DisplayRole:
+            return title
+        if role == Qt.TextAlignmentRole:
+            if key in self.RIGHT_ALIGNED_KEYS:
+                return int(Qt.AlignRight | Qt.AlignVCenter)
+            return int(Qt.AlignLeft | Qt.AlignVCenter)
+        return None
 
     def data(self, index: QModelIndex, role=Qt.DisplayRole):
         if not index.isValid():
@@ -77,11 +86,24 @@ class SongTableModel(QAbstractTableModel):
                 return song.story or None
             return None
 
+        if key == "link" and song.link and role == Qt.DisplayRole:
+            return None  # the clickable label is drawn by the view, see MainWindow
+
         if role == Qt.DisplayRole:
             value = getattr(song, key)
             return str(value) if value not in (None, "") else "-"
 
-        if role == Qt.TextAlignmentRole and key in self.CENTERED_KEYS:
-            return Qt.AlignCenter
+        if role == Qt.TextAlignmentRole:
+            if key in self.RIGHT_ALIGNED_KEYS:
+                return int(Qt.AlignRight | Qt.AlignVCenter)
+            return int(Qt.AlignLeft | Qt.AlignVCenter)
+
+        if role == Qt.FontRole and key in self.TABULAR_KEYS:
+            font = QFont()
+            try:
+                font.setFeature(QFont.Tag("tnum"), 1)
+            except (AttributeError, TypeError):
+                pass  # older Qt: digits stay proportional
+            return font
 
         return None
