@@ -92,7 +92,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The tests use an in-memory database and a temporary covers folder, so your `songs.db` is never touched. They cover the database layer, the table model, the main window and form, the seed script, and the colour contrast of both themes (WCAG AA).
+The tests use an in-memory database and a temporary covers folder, so your `songs.db` is never touched. They cover the database layer, the table model, the main window and form, the seed script, and the colour contrast of both themes (WCAG AA). A description of every test group, with screenshots, is in [tests.md](tests.md).
 
 ## Project structure
 
